@@ -28,7 +28,7 @@ jobs:
     environment: aur # <-- required-reviewer gate; the run waits for your approval
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Resolve version from tag
         id: ver
