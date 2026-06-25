@@ -21,8 +21,11 @@ Nothing else on screen.
 
 ### Arch Linux (AUR)
 
+The package is **`verso-reader`** (the name `verso` was already taken on the
+AUR); the installed command is still `verso`.
+
 ```sh
-yay -S verso          # or: paru -S verso
+yay -S verso-reader          # or: paru -S verso-reader
 ```
 
 Or build the package straight from this repo:

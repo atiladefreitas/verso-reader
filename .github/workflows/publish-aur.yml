@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   publish:
-    name: Publish verso to the AUR
+    name: Publish verso-reader to the AUR
     runs-on: ubuntu-latest
     environment: aur # <-- required-reviewer gate; the run waits for your approval
     steps:
@@ -41,7 +41,7 @@ jobs:
           version="${tag#v}"
           echo "tag=$tag"         >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Publishing verso $version (tag $tag)"
+          echo "Publishing verso-reader $version (tag $tag)"
 
       - name: Set pkgver in PKGBUILD
         run: |
@@ -51,7 +51,7 @@ jobs:
       - name: Publish to the AUR
         uses: KSXGitHub/github-actions-deploy-aur@v4.1.3
         with:
-          pkgname: verso
+          pkgname: verso-reader
           pkgbuild: ./PKGBUILD
           commit_username: "Átila de Freitas"
           commit_email: "atila.jcdefreitas@protonmail.com"

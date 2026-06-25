@@ -9,4 +9,4 @@
 *.tar.gz
 
 # local AUR package clone (separate repo, pushed to the AUR remote)
-/aur-verso/
+/aur-verso-reader/
