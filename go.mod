@@ -1,4 +1,4 @@
-module verso
+module github.com/atiladefreitas/verso
 
 go 1.22
 

@@ -8,7 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"verso/internal/epub"
+	"github.com/atiladefreitas/verso/internal/epub"
 )
 
 // appState is the top-level mode of the program.

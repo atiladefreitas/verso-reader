@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/reflow/truncate"
 
-	"verso/internal/epub"
+	"github.com/atiladefreitas/verso/internal/epub"
 )
 
 const minColumns = 24

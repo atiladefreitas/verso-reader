@@ -7,7 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"verso/internal/reader"
+	"github.com/atiladefreitas/verso/internal/reader"
 )
 
 const usage = `verso — a minimal terminal ebook reader

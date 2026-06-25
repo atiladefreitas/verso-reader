@@ -1,0 +1,12 @@
+pkgbase = verso
+	pkgdesc = Minimal, text-first EPUB reader for the terminal (Bubble Tea)
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/atiladefreitas/verso
+	arch = x86_64
+	license = MIT
+	makedepends = go
+	source = verso-0.1.0.tar.gz::https://github.com/atiladefreitas/verso/archive/v0.1.0.tar.gz
+	sha256sums = SKIP
+
+pkgname = verso

@@ -17,7 +17,21 @@ Nothing else on screen.
  A Tale of Two Cities — Book the First            ch 1/45 · p 3/12
 ```
 
-## Install / run
+## Install
+
+### Arch Linux (AUR)
+
+```sh
+yay -S verso          # or: paru -S verso
+```
+
+Or build the package straight from this repo:
+
+```sh
+makepkg -si
+```
+
+### From source
 
 Requires Go 1.22+ (`sudo pacman -S go` on Arch).
 
