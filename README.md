@@ -8,14 +8,7 @@ Verso gets out of the way: centered, comfortably-wide text in your terminal's
 own colors, with a single faint status line showing the chapter and page.
 Nothing else on screen.
 
-```
-                    It was the best of times, it was the
-                    worst of times, it was the age of
-                    wisdom, it was the age of foolishness…
-
-
- A Tale of Two Cities — Book the First            ch 1/45 · p 3/12
-```
+![Verso](doc/verso.png)
 
 ## Install
 
