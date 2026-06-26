@@ -6,7 +6,8 @@ A minimal, text-first EPUB reader for the terminal — built with
 
 Verso gets out of the way: centered, comfortably-wide text in your terminal's
 own colors, with a single faint status line showing the chapter and page.
-Nothing else on screen.
+Nothing else on screen. Read a full page at a time, or switch to **paragraph
+view** to take in one paragraph at a time.
 
 ![Verso](doc/verso.png)
 
@@ -61,7 +62,7 @@ you've never opened one, it drops you into a small file browser (filtered to
 | `↑` `k` | previous chapter |
 | `g` / `G` | start / end of chapter |
 | `t` / `tab` | table of contents |
-| `s` | settings (font size, line height, letter spacing) |
+| `s` | settings (view: page or paragraph) |
 | `z` | zen mode — focus one line, dim the rest |
 | `o` | open another book (file browser) |
 | `q` / `esc` | quit (reading position is saved) |
@@ -74,19 +75,19 @@ boundaries automatically. `z` or `esc` exits.
 In settings: `j`/`k` choose a row, `h`/`l` (or `←`/`→`) change the value,
 `esc` closes. Changes apply live and are saved globally.
 
-### A note on the typographic settings
+### View: page or paragraph
 
 A terminal app can't resize glyphs, set a real line height, or apply CSS
-letter-spacing — those belong to your terminal emulator. Verso therefore maps
-each control to the closest faithful *text-layout* equivalent, the same way an
-e-reader reflows text:
+letter-spacing — those belong to your terminal emulator, so Verso doesn't try
+to fake them. The one thing it genuinely controls is how much text you see at
+once:
 
-- **Font size** → the reading **measure** (characters per line). A larger size
-  reflows to fewer columns, just like bumping the font in Kindle.
-- **Line height** → blank lines inserted between wrapped lines (1× / 2× / 3×).
-- **Letter spacing** → spacing rendered between letters within each word.
+- **Page** → fill the screen with as many lines as fit, paged like a book
+  (the default).
+- **Paragraph** → show a single paragraph at a time; each step moves to the
+  next paragraph, for a calmer, focused read.
 
-Settings are stored globally in `progress.json` and apply to every book.
+The setting is stored globally in `progress.json` and applies to every book.
 
 In the file browser: `↑`/`↓` move, `enter` opens a file or enters a folder,
 `←`/`→` (or `h`/`l`) go up/into directories, `q` quits.
@@ -101,8 +102,9 @@ Your position is remembered per book in
   each XHTML document to plain-text paragraphs. Chapter titles come from the
   NCX table of contents, falling back to the first heading.
 - `internal/reader` — the Bubble Tea UI: it word-wraps paragraphs to a
-  comfortable column width, paginates to the terminal height, and centers the
-  block. Resizing re-flows automatically.
+  comfortable column width, then either paginates to the terminal height
+  (**page** view) or shows one paragraph at a time (**paragraph** view), and
+  centers the block. Resizing re-flows automatically.
 
 ## Name
 

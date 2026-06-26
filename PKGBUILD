@@ -2,7 +2,7 @@
 pkgname=verso-reader
 _repo=verso # GitHub repository name (tarball extracts to $_repo-$pkgver)
 _bin=verso  # installed command name
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="Minimal, text-first EPUB reader for the terminal (Bubble Tea)"
 arch=('x86_64')

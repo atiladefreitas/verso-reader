@@ -12,7 +12,12 @@ import (
 	"github.com/atiladefreitas/verso/internal/epub"
 )
 
-const minColumns = 24
+const (
+	minColumns = 24
+	// defaultMeasure is the reading measure (columns per line). Glyph size is
+	// the terminal's business; Verso just keeps lines a comfortable width.
+	defaultMeasure = 76
+)
 
 type model struct {
 	book     *epub.Book
@@ -30,7 +35,7 @@ type model struct {
 	tocCur  int // highlighted TOC row
 
 	showSettings bool
-	settingsRow  int // 0=font size, 1=line height, 2=letter spacing
+	settingsRow  int // 0=view (only row for now)
 
 	zen     bool
 	zenLine int // index (within the current page) of the focused line
@@ -62,7 +67,7 @@ func (m *model) Init() tea.Cmd { return nil }
 // --- layout ---------------------------------------------------------------
 
 func (m *model) contentWidth() int {
-	w := m.set.measure() // reading measure chosen via the "font size" setting
+	w := defaultMeasure
 	if max := m.width - 8; w > max {
 		w = max // never wider than the terminal allows (with breathing room)
 	}
@@ -88,8 +93,30 @@ func (m *model) relayout() {
 		m.page = 0
 		return
 	}
-	lines := wrapParagraphs(m.book.Chapters[m.chapter].Paragraphs, m.contentWidth(), m.set)
-	m.pages = chunk(lines, m.pageHeight())
+	paras := m.book.Chapters[m.chapter].Paragraphs
+	width := m.contentWidth()
+	if m.set.view() == viewParagraph {
+		// One paragraph per "page": each non-empty paragraph becomes its own
+		// page, so all the page navigation works unchanged and a step moves
+		// exactly one paragraph.
+		m.pages = nil
+		for _, p := range paras {
+			if strings.TrimSpace(p) == "" {
+				continue
+			}
+			lines := wrapText(p, width)
+			// Almost every paragraph is one page; only split the rare
+			// paragraph too tall for the screen so it can't be clipped.
+			if len(lines) > m.pageHeight() {
+				m.pages = append(m.pages, chunk(lines, m.pageHeight())...)
+			} else {
+				m.pages = append(m.pages, lines)
+			}
+		}
+	} else {
+		lines := wrapParagraphs(paras, width)
+		m.pages = chunk(lines, m.pageHeight())
+	}
 	if len(m.pages) == 0 {
 		m.pages = [][]string{{""}}
 	}
@@ -104,17 +131,10 @@ func (m *model) relayout() {
 	}
 }
 
-func wrapParagraphs(paras []string, width int, set settings) []string {
-	gap := set.lineGap()
-	ls := set.letterGap()
+func wrapParagraphs(paras []string, width int) []string {
 	var lines []string
 	for i, p := range paras {
-		for _, ln := range wrapText(spaceLetters(p, ls), width) {
-			lines = append(lines, ln)
-			for g := 0; g < gap; g++ {
-				lines = append(lines, "") // line-height: blank lines between text lines
-			}
-		}
+		lines = append(lines, wrapText(p, width)...)
 		if i < len(paras)-1 {
 			lines = append(lines, "") // blank line between paragraphs
 		}
@@ -339,7 +359,7 @@ func (m *model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.settingsRow--
 		}
 	case "down", "j", "tab":
-		if m.settingsRow < 2 {
+		if m.settingsRow < len(settingsRows)-1 {
 			m.settingsRow++
 		}
 	case "left", "h", "-", "_":
@@ -355,11 +375,13 @@ func (m *model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m *model) adjust(d int) {
 	switch m.settingsRow {
 	case 0:
-		m.set.FontSize = clampIndex(m.set.FontSize+d, len(fontLabels))
-	case 1:
-		m.set.LineHeight = clampIndex(m.set.LineHeight+d, len(lineLabels))
-	case 2:
-		m.set.LetterSpacing = clampIndex(m.set.LetterSpacing+d, len(letterLabels))
+		old := m.set.View
+		m.set.View = clampIndex(m.set.View+d, len(viewLabels))
+		if m.set.View != old {
+			// Page and paragraph indices aren't interchangeable, so restart
+			// the current chapter rather than land on an unrelated spot.
+			m.page = 0
+		}
 	}
 	m.relayout()
 	m.store.setSettings(m.set)
@@ -424,8 +446,10 @@ var (
 	setRowStyle   = lipgloss.NewStyle().Reverse(true)
 	zenFocusStyle = lipgloss.NewStyle().Bold(true)
 	zenDimStyle   = lipgloss.NewStyle().Faint(true)
-	warnStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("208")).Bold(true) // orange
 )
+
+// settingsRows lists the rows shown in the settings dialog, top to bottom.
+var settingsRows = []string{"View"}
 
 func (m *model) View() string {
 	if !m.ready {
@@ -449,16 +473,15 @@ func (m *model) viewReading() string {
 	if m.zen {
 		styled := make([]string, len(lines))
 		for i, ln := range lines {
-			text := despace(ln)
 			if i == m.zenLine {
-				styled[i] = zenFocusStyle.Render(text)
+				styled[i] = zenFocusStyle.Render(ln)
 			} else {
-				styled[i] = zenDimStyle.Render(text)
+				styled[i] = zenDimStyle.Render(ln)
 			}
 		}
 		body = lipgloss.NewStyle().Width(cw).Render(strings.Join(styled, "\n"))
 	} else {
-		body = lipgloss.NewStyle().Width(cw).Render(despace(strings.Join(lines, "\n")))
+		body = lipgloss.NewStyle().Width(cw).Render(strings.Join(lines, "\n"))
 	}
 
 	content := lipgloss.Place(
@@ -476,8 +499,12 @@ func (m *model) statusBar() string {
 	if m.zen {
 		left = "zen · enter ▸ next line · z exit"
 	}
-	right := fmt.Sprintf("ch %d/%d · p %d/%d",
-		m.chapter+1, len(m.book.Chapters), m.page+1, total)
+	unit := "p"
+	if m.set.view() == viewParagraph {
+		unit = "¶"
+	}
+	right := fmt.Sprintf("ch %d/%d · %s %d/%d",
+		m.chapter+1, len(m.book.Chapters), unit, m.page+1, total)
 
 	// Truncate the title so the bar always fits on one line.
 	gap := 3
@@ -523,22 +550,14 @@ func (m *model) viewTOC() string {
 
 func (m *model) viewSettings() string {
 	rows := []struct{ label, value string }{
-		{"Font size", fontLabels[clampIndex(m.set.FontSize, len(fontLabels))]},
-		{"Line height", lineLabels[clampIndex(m.set.LineHeight, len(lineLabels))]},
-		{"Letter spacing", letterLabels[clampIndex(m.set.LetterSpacing, len(letterLabels))]},
+		{"View", viewLabels[m.set.view()]},
 	}
 
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("Settings"))
 	b.WriteString("\n\n")
-	warn := "EXPERIMENTAL - some settings may not work well (or all of them will not work well)"
-	for _, ln := range wrapText(warn, 44) {
-		b.WriteString(warnStyle.Render(ln))
-		b.WriteByte('\n')
-	}
-	b.WriteString("\n")
 	for i, r := range rows {
-		line := fmt.Sprintf(" %-15s ‹ %-7s › ", r.label, r.value)
+		line := fmt.Sprintf(" %-15s ‹ %-9s › ", r.label, r.value)
 		if i == m.settingsRow {
 			b.WriteString(setRowStyle.Render(line))
 		} else {
@@ -547,19 +566,20 @@ func (m *model) viewSettings() string {
 		b.WriteByte('\n')
 	}
 
-	// Live preview rendered with the current settings.
-	const pw = 32
-	sample := "The quick brown fox jumps over the lazy dog while the evening sun settles behind distant hills."
-	plines := wrapParagraphs([]string{sample}, pw, m.set)
-	if len(plines) > 5 {
-		plines = plines[:5]
+	// A short explanation of what the selected view does.
+	var note string
+	if m.set.view() == viewParagraph {
+		note = "One paragraph on screen at a time; each step moves to the next."
+	} else {
+		note = "As many lines as fit the screen, paged like a book."
 	}
 	b.WriteString("\n")
-	b.WriteString(statusStyle.Render("preview"))
-	b.WriteString("\n")
-	b.WriteString(lipgloss.NewStyle().Width(pw).Render(despace(strings.Join(plines, "\n"))))
+	for _, ln := range wrapText(note, 44) {
+		b.WriteString(statusStyle.Render(ln))
+		b.WriteByte('\n')
+	}
 
-	dialog := dialogStyle.Render(b.String())
+	dialog := dialogStyle.Render(strings.TrimRight(b.String(), "\n"))
 	centered := lipgloss.Place(m.width, m.height-1, lipgloss.Center, lipgloss.Center, dialog)
 	hint := statusStyle.Render("j/k row · h/l change · esc close · q quit")
 	return centered + "\n" + lipgloss.PlaceHorizontal(m.width, lipgloss.Center, hint)
