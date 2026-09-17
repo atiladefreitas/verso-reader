@@ -24,6 +24,7 @@ type model struct {
 	bookPath string
 	store    *progressStore
 	set      settings
+	img      *imageRenderer
 
 	width, height int
 	chapter       int
@@ -51,6 +52,7 @@ func New(book *epub.Book, bookPath string) *model {
 		bookPath: bookPath,
 		store:    store,
 		set:      store.settings(),
+		img:      newImageRenderer(book),
 		tocCur:   0,
 	}
 	if pos, ok := m.store.get(bookPath); ok {
@@ -101,10 +103,15 @@ func (m *model) relayout() {
 		// exactly one paragraph.
 		m.pages = nil
 		for _, p := range paras {
-			if strings.TrimSpace(p) == "" {
-				continue
+			var lines []string
+			if idx, ok := epub.ParseImageMarker(p); ok {
+				lines = m.img.lines(idx, width, m.pageHeight())
+			} else {
+				if strings.TrimSpace(p) == "" {
+					continue
+				}
+				lines = wrapText(p, width)
 			}
-			lines := wrapText(p, width)
 			// Almost every paragraph is one page; only split the rare
 			// paragraph too tall for the screen so it can't be clipped.
 			if len(lines) > m.pageHeight() {
@@ -114,7 +121,7 @@ func (m *model) relayout() {
 			}
 		}
 	} else {
-		lines := wrapParagraphs(paras, width)
+		lines := m.layoutParagraphs(paras, width)
 		m.pages = chunk(lines, m.pageHeight())
 	}
 	if len(m.pages) == 0 {
@@ -131,10 +138,17 @@ func (m *model) relayout() {
 	}
 }
 
-func wrapParagraphs(paras []string, width int) []string {
+// layoutParagraphs turns the chapter's paragraphs into display lines: text is
+// word-wrapped, image markers expand to the image's placeholder rows (or a
+// textual fallback when the terminal can't show images).
+func (m *model) layoutParagraphs(paras []string, width int) []string {
 	var lines []string
 	for i, p := range paras {
-		lines = append(lines, wrapText(p, width)...)
+		if idx, ok := epub.ParseImageMarker(p); ok {
+			lines = append(lines, m.img.lines(idx, width, m.pageHeight())...)
+		} else {
+			lines = append(lines, wrapText(p, width)...)
+		}
 		if i < len(paras)-1 {
 			lines = append(lines, "") // blank line between paragraphs
 		}
@@ -214,6 +228,13 @@ func (m *model) persist() {
 	m.store.save(m.bookPath, position{Chapter: m.chapter, Page: m.page})
 }
 
+// close saves progress and releases the images held by the terminal. Called
+// on every path that leaves this reader (quit or opening another book).
+func (m *model) close() {
+	m.persist()
+	m.img.deleteAll()
+}
+
 // --- update ---------------------------------------------------------------
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -221,6 +242,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.ready = true
+		m.img.refreshCellSize() // cell pixel size changes with the font size
 		m.relayout()
 		return m, nil
 
@@ -242,7 +264,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) updateReading(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q", "ctrl+c", "esc":
-		m.persist()
+		m.close()
 		return m, tea.Quit
 	case "right", "l", " ", "pgdown", "f", "n":
 		m.nextPage()
@@ -267,7 +289,7 @@ func (m *model) updateReading(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.zen = true
 		m.zenLine = firstNonBlank(m.currentPageLines())
 	case "o":
-		m.persist()
+		m.close()
 		return m, OpenPicker // back to the library / file picker
 	}
 	m.persist()
@@ -278,7 +300,7 @@ func (m *model) updateReading(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m *model) updateZen(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q", "ctrl+c":
-		m.persist()
+		m.close()
 		return m, tea.Quit
 	case "z", "esc":
 		m.zen = false
@@ -350,7 +372,7 @@ func lastNonBlank(lines []string) int {
 func (m *model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q", "ctrl+c":
-		m.persist()
+		m.close()
 		return m, tea.Quit
 	case "esc", "s":
 		m.showSettings = false
@@ -390,7 +412,7 @@ func (m *model) adjust(d int) {
 func (m *model) updateTOC(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q", "ctrl+c":
-		m.persist()
+		m.close()
 		return m, tea.Quit
 	case "esc", "t", "tab":
 		m.showTOC = false

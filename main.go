@@ -36,6 +36,16 @@ func main() {
 		case "-h", "--help":
 			fmt.Fprint(os.Stderr, usage)
 			os.Exit(0)
+		case "--imgtest": // diagnostic: show a book's first image without the TUI
+			if len(os.Args) < 3 {
+				fmt.Fprintln(os.Stderr, "usage: verso --imgtest <book.epub>")
+				os.Exit(2)
+			}
+			if err := reader.ImageTest(os.Args[2]); err != nil {
+				fmt.Fprintf(os.Stderr, "verso: %v\n", err)
+				os.Exit(1)
+			}
+			os.Exit(0)
 		default:
 			startPath = os.Args[1]
 		}

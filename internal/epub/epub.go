@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"strconv"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -19,14 +20,56 @@ type Book struct {
 	Title    string
 	Author   string
 	Chapters []Chapter
+	Images   []Image // every image referenced from the spine, in first-seen order
 
-	rc *zip.ReadCloser
+	rc         *zip.ReadCloser
+	imageFiles []*zip.File // parallel to Images
 }
 
 // Chapter is a single document in the book's spine.
 type Chapter struct {
 	Title      string   // best-effort title (from the TOC or first heading)
 	Paragraphs []string // plain-text paragraphs, in order
+}
+
+// Image is a picture referenced from one of the book's content documents.
+// Its position in the text is recorded as a marker paragraph (see ImageMarker).
+type Image struct {
+	Path string // full path inside the archive
+	Alt  string // alt text, if the document provided any
+}
+
+// imageMarkerPrefix starts a synthetic paragraph that stands for an image.
+// The NUL byte guarantees it can never collide with real book text.
+const imageMarkerPrefix = "\x00img:"
+
+// ImageMarker returns the marker paragraph for image index i.
+func ImageMarker(i int) string { return imageMarkerPrefix + strconv.Itoa(i) }
+
+// ParseImageMarker reports whether paragraph p is an image marker, and if so
+// which entry of Book.Images it refers to.
+func ParseImageMarker(p string) (int, bool) {
+	if !strings.HasPrefix(p, imageMarkerPrefix) {
+		return 0, false
+	}
+	n, err := strconv.Atoi(p[len(imageMarkerPrefix):])
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+// ReadImage returns the raw bytes of Images[i].
+func (b *Book) ReadImage(i int) ([]byte, error) {
+	if i < 0 || i >= len(b.imageFiles) {
+		return nil, fmt.Errorf("image %d out of range", i)
+	}
+	rc, err := b.imageFiles[i].Open()
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	return io.ReadAll(rc)
 }
 
 // Close releases the underlying file handle.
@@ -150,6 +193,27 @@ func Open(filename string) (*Book, error) {
 		book.Author = strings.TrimSpace(pkg.Metadata.Creator[0])
 	}
 
+	// registerImage records an image (deduplicated by archive path) and
+	// returns its index into book.Images, or -1 if it isn't in the archive.
+	imageIndex := map[string]int{}
+	registerImage := func(docDir, src, alt string) int {
+		if src == "" {
+			return -1
+		}
+		p := resolve(docDir, src)
+		if i, ok := imageIndex[p]; ok {
+			return i
+		}
+		f, ok := files[p]
+		if !ok {
+			return -1
+		}
+		imageIndex[p] = len(book.Images)
+		book.Images = append(book.Images, Image{Path: p, Alt: strings.TrimSpace(alt)})
+		book.imageFiles = append(book.imageFiles, f)
+		return len(book.Images) - 1
+	}
+
 	// 4. Walk the spine in reading order, extracting plain text.
 	for _, ref := range pkg.Spine.Itemrefs {
 		if strings.EqualFold(ref.Linear, "no") {
@@ -164,7 +228,10 @@ func Open(filename string) (*Book, error) {
 		if !ok {
 			continue
 		}
-		paras, heading := extractText(f)
+		docDir := path.Dir(docPath)
+		paras, heading := extractText(f, func(src, alt string) int {
+			return registerImage(docDir, src, alt)
+		})
 		if len(paras) == 0 {
 			continue
 		}
@@ -237,8 +304,10 @@ func collectNavTitles(points []navPoint, dir string, out map[string]string) {
 }
 
 // extractText renders an (X)HTML document to plain-text paragraphs and returns
-// the first heading it encounters (used as a fallback chapter title).
-func extractText(f *zip.File) (paras []string, heading string) {
+// the first heading it encounters (used as a fallback chapter title). Every
+// <img> (or SVG <image>) whose source registerImage accepts becomes a marker
+// paragraph at its position in the text.
+func extractText(f *zip.File, registerImage func(src, alt string) int) (paras []string, heading string) {
 	rc, err := f.Open()
 	if err != nil {
 		return nil, ""
@@ -265,6 +334,12 @@ func extractText(f *zip.File) (paras []string, heading string) {
 			switch n.Data {
 			case "script", "style", "head", "title":
 				return // skip these subtrees entirely
+			case "img", "image": // "image" is the SVG element, often used for covers
+				flush()
+				if i := registerImage(imageSrc(n), attr(n, "alt")); i >= 0 {
+					paras = append(paras, ImageMarker(i))
+				}
+				return
 			}
 			if heading == "" && isHeading(n.Data) {
 				heading = collapse(textOf(n))
@@ -290,6 +365,30 @@ func extractText(f *zip.File) (paras []string, heading string) {
 	walk(doc) // doc is a DocumentNode — recursion descends from here into <html>
 	flush()
 	return paras, heading
+}
+
+func attr(n *html.Node, key string) string {
+	for _, a := range n.Attr {
+		if a.Key == key {
+			return a.Val
+		}
+	}
+	return ""
+}
+
+// imageSrc returns the source reference of an <img> or SVG <image> element.
+func imageSrc(n *html.Node) string {
+	if src := attr(n, "src"); src != "" {
+		return src
+	}
+	// SVG <image> uses href (or the legacy xlink:href, which the parser
+	// exposes with Key "href" and Namespace "xlink").
+	for _, a := range n.Attr {
+		if a.Key == "href" || a.Key == "xlink:href" {
+			return a.Val
+		}
+	}
+	return ""
 }
 
 func textOf(n *html.Node) string {

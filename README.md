@@ -95,16 +95,35 @@ In the file browser: `↑`/`↓` move, `enter` opens a file or enters a folder,
 Your position is remembered per book in
 `$XDG_CONFIG_HOME/verso/progress.json`, so reopening resumes where you left off.
 
+## Images
+
+In terminals that implement the [kitty graphics
+protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) with Unicode
+placeholders — kitty itself and Ghostty are detected automatically — the
+book's images (covers, illustrations, diagrams) are shown inline at their
+place in the text, scaled to the reading column and never wider than their
+native size. PNG, JPEG and GIF work; anything else (e.g. SVG) falls back to a
+faint `[image: …]` note, as does any terminal without the protocol.
+
+Set `VERSO_IMAGES=1` to force images on for an undetected terminal, or
+`VERSO_IMAGES=0` to always read text-only.
+
 ## How it works
 
 - `internal/epub` — a dependency-light EPUB parser: it reads the ZIP container,
   follows `META-INF/container.xml` → the OPF package → the spine, and renders
-  each XHTML document to plain-text paragraphs. Chapter titles come from the
-  NCX table of contents, falling back to the first heading.
+  each XHTML document to plain-text paragraphs. Images referenced from the
+  text become marker paragraphs pointing into the book's image list.
+  Chapter titles come from the NCX table of contents, falling back to the
+  first heading.
 - `internal/reader` — the Bubble Tea UI: it word-wraps paragraphs to a
   comfortable column width, then either paginates to the terminal height
   (**page** view) or shows one paragraph at a time (**paragraph** view), and
   centers the block. Resizing re-flows automatically.
+- Images ride the kitty graphics protocol's *Unicode placeholder* mode: the
+  PNG data is transmitted to the terminal once per image, and the picture is
+  then anchored to ordinary text cells (`U+10EEEE` + row/column diacritics),
+  so it flows through wrapping, centering and repaints like any other text.
 
 ## Name
 
